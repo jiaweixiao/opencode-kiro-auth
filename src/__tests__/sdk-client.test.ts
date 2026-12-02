@@ -3,6 +3,23 @@ import { describe, expect, test } from 'bun:test'
 import { clearSdkClientCache, createSdkClient } from '../plugin/sdk-client'
 import type { KiroAuthDetails } from '../plugin/types'
 
+const ENV_KEYS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'] as const
+
+function preserveProxyEnv() {
+  return ENV_KEYS.map((key) => [key, process.env[key]] as const)
+}
+
+function restoreProxyEnv(saved: ReturnType<typeof preserveProxyEnv>) {
+  for (const [key, value] of saved) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+}
+
+function clearProxyEnv() {
+  for (const key of ENV_KEYS) delete process.env[key]
+}
+
 function auth(): KiroAuthDetails {
   return {
     refresh: 'refresh-token',
@@ -131,5 +148,56 @@ describe('SDK client', () => {
     expect(reasoningAgain).toBe(reasoning)
 
     clearSdkClientCache()
+  })
+
+  test('creates a proxied request handler when proxy env is set', async () => {
+    const saved = preserveProxyEnv()
+    try {
+      clearProxyEnv()
+      process.env.HTTPS_PROXY = 'http://10.108.157.36:80'
+      clearSdkClientCache()
+      const client = createSdkClient(auth(), 'us-east-1')
+      const handler = client.config.requestHandler as any
+      const config = await handler.configProvider
+
+      expect(config.connectionTimeout).toBe(10000)
+      expect(config.socketTimeout).toBe(120000)
+      expect(config.httpsAgent).toBeDefined()
+    } finally {
+      restoreProxyEnv(saved)
+      clearSdkClientCache()
+    }
+  })
+
+  test('keeps the default handler when no proxy env is set', () => {
+    const saved = preserveProxyEnv()
+    try {
+      clearProxyEnv()
+      clearSdkClientCache()
+      const client = createSdkClient(auth(), 'us-east-1')
+
+      expect(client.config.requestHandler).toBeDefined()
+    } finally {
+      restoreProxyEnv(saved)
+      clearSdkClientCache()
+    }
+  })
+
+  test('prefers HTTPS_PROXY over HTTP_PROXY', async () => {
+    const saved = preserveProxyEnv()
+    try {
+      clearProxyEnv()
+      process.env.HTTPS_PROXY = 'http://10.108.157.36:80'
+      process.env.HTTP_PROXY = 'http://invalid-proxy:80'
+      clearSdkClientCache()
+      const client = createSdkClient(auth(), 'us-east-1')
+      const handler = client.config.requestHandler as any
+      const config = await handler.configProvider
+
+      expect(config.httpsAgent.proxy.href).toBe('http://10.108.157.36/')
+    } finally {
+      restoreProxyEnv(saved)
+      clearSdkClientCache()
+    }
   })
 })
