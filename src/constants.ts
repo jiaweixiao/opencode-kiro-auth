@@ -42,7 +42,9 @@ export const KIRO_CONSTANTS = {
   USAGE_LIMITS_URL: 'https://q.{{region}}.amazonaws.com/getUsageLimits',
   DEFAULT_REGION: 'us-east-1' as KiroRegion,
   AXIOS_TIMEOUT: 120000,
-  USER_AGENT: 'KiroIDE',
+  // Kiro rejects unversioned and obsolete client identities at the service
+  // boundary. Keep this in step with a currently supported Kiro IDE release.
+  USER_AGENT: 'KiroIDE-1.4.154',
   SDK_VERSION: '3.738.0',
   SDK_VERSION_USAGE: '3.0.0',
   CHAT_TRIGGER_TYPE_MANUAL: 'MANUAL',
@@ -90,6 +92,9 @@ export const MODEL_MAPPING: Record<string, string> = {
   'claude-opus-5-5-thinking': 'claude-opus-5.5',
   // Auto
   auto: 'auto',
+  // OpenAI GPT-5.6
+  'gpt-5.6-sol': 'gpt-5.6-sol',
+  'gpt-5.6-terra': 'gpt-5.6-terra',
   // Open weight models
   'deepseek-3.2': 'deepseek-3.2',
   'glm-5': 'glm-5',

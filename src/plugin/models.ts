@@ -9,5 +9,14 @@ export function resolveKiroModel(model: string): string {
 }
 
 export function getContextWindowSize(model: string): number {
+  if (model === 'gpt-5.6-sol' || model === 'gpt-5.6-terra') return 986000
+  if (
+    model === 'claude-opus-5-5' ||
+    model === 'claude-opus-5.5' ||
+    model === 'claude-sonnet-5-5' ||
+    model === 'claude-sonnet-5.5'
+  ) {
+    return 1000000
+  }
   return isLongContextModel(model) ? 1000000 : 200000
 }

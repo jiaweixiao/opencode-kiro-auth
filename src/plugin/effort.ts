@@ -1,5 +1,7 @@
 import type { Effort } from './config/schema'
 
+export type EffortSchemaPath = 'output_config' | 'reasoning'
+
 /**
  * Effort levels ordered from lowest to highest reasoning depth.
  */
@@ -23,9 +25,11 @@ export const THINKING_BUDGETS: Readonly<Record<Effort, number>> = {
 }
 
 /**
- * Models that support the 5-value effort enum (including xhigh).
- * Per Kiro's effort docs, this is opus-4.7/4.8/5/5.5 and sonnet-5/5.5.
+ * GPT-5.6 uses `reasoning.effort` and supports low through xhigh, but not max.
  */
+const GPT_REASONING_MODELS = new Set(['gpt-5.6-sol', 'gpt-5.6-terra'])
+
+/** Models that support the 5-value effort enum (including xhigh). */
 const XHIGH_CAPABLE_MODELS = new Set([
   'claude-opus-4.7',
   'claude-opus-4.8',
@@ -34,7 +38,8 @@ const XHIGH_CAPABLE_MODELS = new Set([
   'claude-sonnet-5',
   'claude-sonnet-5-1m',
   'claude-sonnet-5.5',
-  'claude-sonnet-5.5-1m'
+  'claude-sonnet-5.5-1m',
+  ...GPT_REASONING_MODELS
 ])
 
 /**
@@ -66,6 +71,24 @@ export function supportsXHighEffort(kiroModel: string): boolean {
   return XHIGH_CAPABLE_MODELS.has(kiroModel)
 }
 
+export function usesReasoningEffortSchema(kiroModel: string): boolean {
+  return GPT_REASONING_MODELS.has(kiroModel)
+}
+
+/** Return the Kiro additional-model-request field that accepts effort. */
+export function getEffortSchemaPath(kiroModel: string): EffortSchemaPath | undefined {
+  if (!supportsEffort(kiroModel)) return undefined
+  return usesReasoningEffortSchema(kiroModel) ? 'reasoning' : 'output_config'
+}
+
+/** Return only the effort levels the selected Kiro model accepts. */
+export function getSupportedEffortLevels(kiroModel: string): readonly Effort[] {
+  if (!supportsEffort(kiroModel)) return []
+  if (usesReasoningEffortSchema(kiroModel)) return EFFORT_LEVELS.filter((level) => level !== 'max')
+  if (!supportsXHighEffort(kiroModel)) return EFFORT_LEVELS.filter((level) => level !== 'xhigh')
+  return EFFORT_LEVELS
+}
+
 /**
  * Resolve effort level for a given model.
  * - Returns undefined if model doesn't support effort
@@ -76,12 +99,24 @@ export function resolveEffort(kiroModel: string, requested: Effort): Effort | un
     return undefined
   }
 
+  // GPT's highest valid setting is xhigh.
+  if (usesReasoningEffortSchema(kiroModel) && requested === 'max') {
+    return 'xhigh'
+  }
+
   // xhigh is only supported on the models in XHIGH_CAPABLE_MODELS
   if (requested === 'xhigh' && !supportsXHighEffort(kiroModel)) {
     return 'max'
   }
 
   return requested
+}
+
+export function buildEffortRequestFields(
+  effort: Effort,
+  schemaPath: EffortSchemaPath
+): Record<string, { effort: Effort }> {
+  return schemaPath === 'reasoning' ? { reasoning: { effort } } : { output_config: { effort } }
 }
 
 /**

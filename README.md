@@ -52,13 +52,13 @@ V2 also accepts the V1 `plugin` key, so an existing config keeps working after
 upgrading OpenCode.
 
 That is the whole configuration. The plugin registers the `kiro` provider and
-advertises every model Kiro exposes, including a `-thinking` companion for each
-model that supports reasoning effort. Run `/models` to pick one.
+advertises the selected Claude and GPT reasoning models alongside Kiro's `auto`
+and open-weight models. Run `/models` to pick one.
 
 ### OpenCode V2 differences
 
-- Pick a thinking level with the model reference, e.g.
-  `kiro/claude-opus-5-thinking#xhigh`, or cycle variants in the UI.
+- Pick a reasoning level with the model reference, e.g.
+  `kiro/claude-opus-5-5#xhigh`, or cycle variants in the UI.
 - The `reasoning` / `interleaved` flags described below are V1-only. V2 ignores
   them and renders Kiro's reasoning without any model flags.
 - V2 server plugins cannot show toasts. Usage summaries and re-authentication
@@ -71,17 +71,25 @@ model that supports reasoning effort. Run `/models` to pick one.
   you no longer need it on either version.
 
 On V1, defining `provider.kiro.models` yourself replaces the plugin's registry
-entirely. Only do that to rename or restrict models, and see the reasoning flags
-below if any of them are `-thinking` models. On V2, models you define are merged
-onto the plugin's registry instead.
+entirely. Only do that to rename or restrict models, and copy the reasoning
+flags below onto any reasoning model you define. On V2, models you define are
+merged onto the plugin's registry instead.
 
 ### Thinking Effort Configuration
 
-Every effort-capable Claude model gets a `-thinking` companion, already carrying
-the reasoning flags and an effort ladder as variants. Nothing to configure: pick a
-`-thinking` model and cycle its variants to change reasoning depth.
+The advertised reasoning models and their Kiro CLI metadata are:
 
-Each `-thinking` entry declares two fields that OpenCode needs in order to render
+| Model | Context | Rate | Variants |
+| --- | ---: | ---: | --- |
+| `claude-opus-5-5` | 1M | 2.0x | `low`–`max` |
+| `claude-sonnet-5-5` | 1M | 1.3x | `low`–`max` |
+| `gpt-5.6-sol` | 986K | 4.4x | `low`–`xhigh` |
+| `gpt-5.6-terra` | 986K | 2.2x | `low`–`xhigh` |
+
+Reasoning depth is selected with variants on the base model; there are no
+separate `-thinking` model IDs.
+
+Each reasoning entry declares two fields that OpenCode V1 needs in order to render
 reasoning:
 
 ```json
@@ -97,7 +105,7 @@ delta this plugin emits. If either is missing, OpenCode silently drops every
 reasoning chunk and no thinking block appears.
 
 If you override `provider.kiro.models` in your own config, you replace the
-plugin's registry wholesale — copy both fields onto any `-thinking` model you
+plugin's registry wholesale — copy both fields onto any reasoning model you
 define, or reasoning will stop rendering.
 
 On OpenCode V2, a native `providers.kiro.models` override needs no reasoning
@@ -108,7 +116,7 @@ flags. Put the budget in each variant's `settings`:
   "providers": {
     "kiro": {
       "models": {
-        "claude-opus-5-thinking": {
+        "claude-opus-5-5": {
           "variants": [{ "id": "high", "settings": { "thinkingConfig": { "thinkingBudget": 65536 } } }]
         }
       }
@@ -117,15 +125,19 @@ flags. Put the budget in each variant's `settings`:
 }
 ```
 
-Reasoning itself comes from the API: Kiro streams `reasoningContentEvent` on
-thinking models, and the plugin forwards each one as a `reasoning_content` delta.
-Nothing needs to be enabled for that. Models that instead inline reasoning as
+Reasoning itself comes from the API: Kiro streams `reasoningContentEvent`, and
+the plugin forwards each one as a `reasoning_content` delta. Nothing needs to be
+enabled for that. Models that instead inline reasoning as
 `<thinking>` tags in their answer are still handled, via a fallback scraper.
 
 Variants set `thinkingConfig.thinkingBudget`, which the plugin maps to Kiro's
-native `effort` field. Bands are scaled to Kiro's real thinking ceiling
-(1024-128000 on opus-4.8/opus-5), so every effort level including `xhigh` is
-reachable from a budget alone:
+native effort field:
+
+- Claude 5.5 requests use `output_config.effort`.
+- GPT-5.6 requests use `reasoning.effort` and do not accept `max`; a global
+  `max` setting or budget above the `xhigh` band is clamped to `xhigh`.
+
+The budget bands are:
 
 | OpenCode budget | Kiro effort |
 | --------------- | ----------- |
@@ -133,16 +145,7 @@ reachable from a budget alone:
 | `<= 32768` | `medium` |
 | `<= 65536` | `high` |
 | `<= 98304` | `xhigh` |
-| `> 98304` | `max` |
-
-`xhigh` is only available on opus-4.7, opus-4.8, opus-5, opus-5.5, sonnet-5 and
-sonnet-5.5. Those models
-get a five-variant ladder; the rest get four, and a budget in the `xhigh` band is
-clamped to `max`.
-
-Kiro's GPT-5.6 tiers are not advertised. They configure reasoning through
-`reasoning.effort` / `reasoning.mode` instead of `output_config.effort`, so they
-need a separate request path.
+| `> 98304` | `max` on Claude; `xhigh` on GPT |
 
 Use `~/.config/opencode/kiro.json` for plugin-wide behavior such as auth sync,
 account selection, retry limits, and `auto_effort_mapping`. A top-level `effort`

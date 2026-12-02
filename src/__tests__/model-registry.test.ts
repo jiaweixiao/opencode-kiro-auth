@@ -3,114 +3,82 @@ import { SUPPORTED_MODELS } from '../constants.js'
 import type { Effort } from '../plugin/config/schema.js'
 import { budgetToEffort, THINKING_BUDGETS } from '../plugin/effort.js'
 import { buildModelRegistry } from '../plugin/model-registry.js'
-import { resolveKiroModel } from '../plugin/models.js'
+import { getContextWindowSize, resolveKiroModel } from '../plugin/models.js'
 
 const registry = buildModelRegistry() as Record<string, any>
-
-const thinkingIDs = Object.keys(registry).filter((id) => id.endsWith('-thinking'))
-const XHIGH_MODELS = [
-  'claude-opus-4-7-thinking',
-  'claude-opus-4-8-thinking',
-  'claude-opus-5-thinking',
-  'claude-opus-5-5-thinking',
-  'claude-sonnet-5-thinking',
-  'claude-sonnet-5-5-thinking'
-]
+const REASONING_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'gpt-5.6-sol', 'gpt-5.6-terra']
+const GPT_MODELS = ['gpt-5.6-sol', 'gpt-5.6-terra']
 
 describe('model registry', () => {
+  test('advertises only the requested Claude and GPT reasoning models', () => {
+    expect(Object.keys(registry).sort()).toEqual(
+      [
+        'auto',
+        ...REASONING_MODELS,
+        'deepseek-3.2',
+        'glm-5',
+        'minimax-m2.5',
+        'minimax-m2.1',
+        'qwen3-coder-next'
+      ].sort()
+    )
+    expect(Object.keys(registry).filter((id) => id.startsWith('claude-'))).toEqual([
+      'claude-sonnet-5-5',
+      'claude-opus-5-5'
+    ])
+    expect(Object.keys(registry).filter((id) => id.endsWith('-thinking'))).toEqual([])
+  })
+
   test('every advertised model is resolvable to a Kiro model ID', () => {
     for (const modelID of Object.keys(registry)) {
       expect(SUPPORTED_MODELS).toContain(modelID)
     }
   })
 
-  test('advertises a thinking companion for each effort-capable Claude model', () => {
-    expect(thinkingIDs.sort()).toEqual(
-      [
-        'claude-opus-4-5-thinking',
-        'claude-opus-4-6-thinking',
-        'claude-opus-4-7-thinking',
-        'claude-opus-4-8-thinking',
-        'claude-opus-5-thinking',
-        'claude-opus-5-5-thinking',
-        'claude-sonnet-4-5-thinking',
-        'claude-sonnet-4-6-thinking',
-        'claude-sonnet-5-thinking',
-        'claude-sonnet-5-5-thinking'
-      ].sort()
-    )
-  })
-
-  test('does not advertise Kiro GPT tiers, which use a different reasoning contract', () => {
-    for (const id of Object.keys(registry)) {
-      expect(id.startsWith('gpt-')).toBe(false)
+  test('marks all requested models as native reasoning models', () => {
+    for (const id of REASONING_MODELS) {
+      expect(registry[id].reasoning).toBe(true)
+      expect(registry[id].interleaved).toEqual({ field: 'reasoning_content' })
     }
   })
 
-  describe('reasoning capability flags', () => {
-    // Both are required: `reasoning` declares the capability, `interleaved.field`
-    // tells OpenCode reasoning arrives as `reasoning_content` deltas. Missing
-    // either one means reasoning chunks are silently dropped.
-    test('every thinking model declares reasoning and the reasoning_content field', () => {
-      for (const id of thinkingIDs) {
-        expect(registry[id].reasoning).toBe(true)
-        expect(registry[id].interleaved).toEqual({ field: 'reasoning_content' })
-      }
+  test('advertises current Kiro CLI metadata for GPT-5.6', () => {
+    expect(registry['gpt-5.6-sol']).toMatchObject({
+      name: 'GPT-5.6 Sol (4.4x)',
+      limit: { context: 986000, output: 64000 },
+      modalities: { input: ['text'], output: ['text'] }
     })
-
-    test('non-thinking models declare neither', () => {
-      for (const [id, model] of Object.entries(registry)) {
-        if (id.endsWith('-thinking')) continue
-        expect(model.reasoning).toBeUndefined()
-        expect(model.interleaved).toBeUndefined()
-      }
+    expect(registry['gpt-5.6-terra']).toMatchObject({
+      name: 'GPT-5.6 Terra (2.2x)',
+      limit: { context: 986000, output: 64000 }
     })
   })
 
-  describe('thinking variants', () => {
-    test('offers xhigh only on models Kiro documents as xhigh-capable', () => {
-      for (const id of thinkingIDs) {
-        const hasXHigh = Object.keys(registry[id].variants).includes('xhigh')
-        expect(hasXHigh).toBe(XHIGH_MODELS.includes(id))
-      }
-    })
-
-    test('variant budgets map back to the effort level they are named for', () => {
-      for (const id of thinkingIDs) {
-        const kiroModel = resolveKiroModel(id)
-        for (const [name, variant] of Object.entries<any>(registry[id].variants)) {
-          const level = name as Effort
-          const budget = variant.thinkingConfig.thinkingBudget
-          expect(budget).toBe(THINKING_BUDGETS[level])
-          expect(budgetToEffort(budget, kiroModel)).toBe(level)
-        }
-      }
-    })
-
-    test('variants are ordered low to max', () => {
-      for (const id of thinkingIDs) {
-        const budgets = Object.values<any>(registry[id].variants).map(
-          (v) => v.thinkingConfig.thinkingBudget
-        )
-        expect(budgets).toEqual([...budgets].sort((a, b) => a - b))
-      }
-    })
+  test('keeps registry and streamed-usage context windows aligned', () => {
+    for (const id of REASONING_MODELS) {
+      expect(getContextWindowSize(id)).toBe(registry[id].limit.context)
+      expect(getContextWindowSize(resolveKiroModel(id))).toBe(registry[id].limit.context)
+    }
   })
 
-  test('carries limit and modalities through to both entries', () => {
-    expect(registry['claude-opus-5'].limit).toEqual({ context: 1000000, output: 64000 })
-    expect(registry['claude-opus-5-thinking'].limit).toEqual(registry['claude-opus-5'].limit)
-    expect(registry['claude-opus-5-thinking'].modalities).toEqual(
-      registry['claude-opus-5'].modalities
-    )
+  test('offers max for Claude and low through xhigh for GPT', () => {
+    for (const id of REASONING_MODELS) {
+      const expected = GPT_MODELS.includes(id)
+        ? ['low', 'medium', 'high', 'xhigh']
+        : ['low', 'medium', 'high', 'xhigh', 'max']
+      expect(Object.keys(registry[id].variants)).toEqual(expected)
+    }
   })
 
-  test('advertises the 5.5 generation', () => {
-    expect(registry['claude-opus-5-5'].limit).toEqual({ context: 1000000, output: 64000 })
-    expect(registry['claude-sonnet-5-5'].limit).toEqual({ context: 1000000, output: 64000 })
-    // Unlike haiku-4.5, haiku-5.5 has a 1M context window
-    expect(registry['claude-haiku-5-5'].limit).toEqual({ context: 1000000, output: 64000 })
-    expect(registry['claude-haiku-5-5'].modalities).toEqual(registry['claude-haiku-4-5'].modalities)
-    expect(registry['claude-haiku-5-5-thinking']).toBeUndefined()
+  test('variant budgets map back to their named Kiro effort level', () => {
+    for (const id of REASONING_MODELS) {
+      const kiroModel = resolveKiroModel(id)
+      for (const [name, variant] of Object.entries<any>(registry[id].variants)) {
+        const level = name as Effort
+        const budget = variant.thinkingConfig.thinkingBudget
+        expect(budget).toBe(THINKING_BUDGETS[level])
+        expect(budgetToEffort(budget, kiroModel)).toBe(level)
+      }
+    }
   })
 })

@@ -37,7 +37,7 @@ async function stream(input: {
         bodies.push(JSON.parse(String(init?.body)))
         return new ResponseHandler().handleSdkSuccess(
           kiroStream(input.events),
-          'claude-opus-5',
+          'claude-opus-5-5',
           'conversation-1',
           true
         )
@@ -45,7 +45,7 @@ async function stream(input: {
     }
   )
 
-  const result = await sdk.languageModel('claude-opus-5-thinking').doStream({
+  const result = await sdk.languageModel('claude-opus-5-5').doStream({
     prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
     providerOptions: input.providerOptions
   } as any)
@@ -122,18 +122,16 @@ describe('OpenCode V2 provider', () => {
     }
   })
 
-  test('turns V1 thinking variants into V2 variant settings', () => {
+  test('turns native reasoning variants into V2 variant settings', () => {
     const v1 = buildModelRegistry() as Record<string, any>
-    const opus = (buildV2Models() as any[]).find((m) => m.id === 'claude-opus-5-thinking')
-    expect(opus.variants.map((v: any) => v.id)).toEqual(
-      Object.keys(v1['claude-opus-5-thinking'].variants)
-    )
+    const opus = (buildV2Models() as any[]).find((m) => m.id === 'claude-opus-5-5')
+    expect(opus.variants.map((v: any) => v.id)).toEqual(Object.keys(v1['claude-opus-5-5'].variants))
     expect(opus.variants.find((v: any) => v.id === 'xhigh').settings).toEqual({
       thinkingConfig: { thinkingBudget: THINKING_BUDGETS.xhigh }
     })
 
-    const plain = (buildV2Models() as any[]).find((m) => m.id === 'claude-opus-5')
-    expect(plain.variants).toEqual([])
+    const gpt = (buildV2Models() as any[]).find((m) => m.id === 'gpt-5.6-sol')
+    expect(gpt.variants.map((v: any) => v.id)).toEqual(['low', 'medium', 'high', 'xhigh'])
   })
 })
 
@@ -173,7 +171,7 @@ describe('OpenCode V2 SDK', () => {
     })
 
     expect(bodies[0].thinkingConfig).toEqual({ thinkingBudget: THINKING_BUDGETS.xhigh })
-    expect(bodies[0].model).toBe('claude-opus-5-thinking')
+    expect(bodies[0].model).toBe('claude-opus-5-5')
     expect(bodies[0].stream).toBe(true)
   })
 

@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import {
   budgetToEffort,
+  buildEffortRequestFields,
   getEffectiveEffort,
+  getEffortSchemaPath,
+  getSupportedEffortLevels,
   resolveEffort,
   supportsEffort,
   supportsXHighEffort
@@ -20,6 +23,8 @@ describe('effort module', () => {
       expect(supportsEffort('claude-opus-5.5')).toBe(true)
       expect(supportsEffort('claude-sonnet-5.5')).toBe(true)
       expect(supportsEffort('claude-sonnet-5.5-1m')).toBe(true)
+      expect(supportsEffort('gpt-5.6-sol')).toBe(true)
+      expect(supportsEffort('gpt-5.6-terra')).toBe(true)
     })
 
     test('returns false for unsupported models', () => {
@@ -39,6 +44,8 @@ describe('effort module', () => {
       expect(supportsXHighEffort('claude-opus-5.5')).toBe(true)
       expect(supportsXHighEffort('claude-sonnet-5.5')).toBe(true)
       expect(supportsXHighEffort('claude-sonnet-5.5-1m')).toBe(true)
+      expect(supportsXHighEffort('gpt-5.6-sol')).toBe(true)
+      expect(supportsXHighEffort('gpt-5.6-terra')).toBe(true)
     })
 
     test('returns false for other models', () => {
@@ -64,6 +71,10 @@ describe('effort module', () => {
     test('clamps xhigh to max for models without xhigh support', () => {
       expect(resolveEffort('claude-sonnet-4.6', 'xhigh')).toBe('max')
       expect(resolveEffort('claude-opus-4.6', 'xhigh')).toBe('max')
+    })
+
+    test('clamps GPT max to its highest supported level', () => {
+      expect(resolveEffort('gpt-5.6-sol', 'max')).toBe('xhigh')
     })
   })
 
@@ -95,6 +106,11 @@ describe('effort module', () => {
       expect(budgetToEffort(98304, 'claude-sonnet-4.6')).toBe('max')
       expect(budgetToEffort(98304, 'claude-opus-4.6')).toBe('max')
     })
+
+    test('clamps GPT budgets above xhigh to xhigh', () => {
+      expect(budgetToEffort(98304, 'gpt-5.6-terra')).toBe('xhigh')
+      expect(budgetToEffort(128000, 'gpt-5.6-terra')).toBe('xhigh')
+    })
   })
 
   describe('getEffectiveEffort', () => {
@@ -121,6 +137,20 @@ describe('effort module', () => {
 
     test('falls back to medium when auto-mapping disabled', () => {
       expect(getEffectiveEffort('claude-opus-4.8', true, 128000, undefined, false)).toBe('medium')
+    })
+  })
+
+  describe('request schema', () => {
+    test('selects the model-specific effort field and supported variants', () => {
+      expect(getEffortSchemaPath('claude-opus-5.5')).toBe('output_config')
+      expect(getEffortSchemaPath('gpt-5.6-sol')).toBe('reasoning')
+      expect(getSupportedEffortLevels('gpt-5.6-sol')).toEqual(['low', 'medium', 'high', 'xhigh'])
+      expect(buildEffortRequestFields('high', 'reasoning')).toEqual({
+        reasoning: { effort: 'high' }
+      })
+      expect(buildEffortRequestFields('high', 'output_config')).toEqual({
+        output_config: { effort: 'high' }
+      })
     })
   })
 })

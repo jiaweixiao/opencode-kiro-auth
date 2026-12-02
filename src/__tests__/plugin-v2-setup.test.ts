@@ -147,7 +147,7 @@ describe('setupKiroV2', () => {
     expect(typeof event.sdk?.languageModel).toBe('function')
 
     await event.sdk
-      .languageModel('claude-opus-5-thinking')
+      .languageModel('gpt-5.6-sol')
       .doGenerate({ prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
       .catch(() => {})
     expect(requests).toHaveLength(1)
